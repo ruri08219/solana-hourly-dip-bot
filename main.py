@@ -9,7 +9,9 @@ Three sleeves share one cash pool, in priority order:
 1. Dip sleeve (the core). Hourly Solana assets mean-revert hard after deep
    oversold readings: buy when RSI(14) is below 28 (or RSI(7) below 24 with
    RSI(14) under 34) and the close sits at least 0.8% under its EMA(20).
-   Exit when RSI(14) recovers past 52, on a 7% stop, or after 40 bars.
+   Exit when RSI(14) recovers past 52, on a 7% stop, or after 30 bars
+   (the bounce edge has decayed by then, so the time stop matches
+   DIP_MAX_HOLD below rather than the looser 40-bar draft figure).
    One staged add is allowed if the name gets cheaper still (RSI under 21
    and 2.5% under the average entry), so capitulation is bought in two
    tranches instead of one.
@@ -141,6 +143,11 @@ class Bot:
     def __init__(self, hello):
         self.hello = hello
         self.symbols = [s["symbol"] for s in hello["symbols"]]
+        # symbol -> hello info dict, precomputed once: position_value runs
+        # several times per batch and used to rescan hello["symbols"]
+        # linearly on every call; the lookup table keeps it O(1) with
+        # identical results.
+        self._info = {s["symbol"]: s for s in hello["symbols"]}
         self.caps = hello["caps"]
         self.fees = hello["fees"]
         self.warmup_bars = hello.get("warmup_bars", 0)
@@ -187,11 +194,7 @@ class Bot:
         if held is None:
             return 0.0
         qty, _cost = held
-        info = None
-        for s in self.hello["symbols"]:
-            if s["symbol"] == symbol:
-                info = s
-                break
+        info = self._info.get(symbol)
         price = self.latest_close.get(symbol)
         if info is None or price is None:
             return 0.0
